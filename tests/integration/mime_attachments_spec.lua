@@ -11,9 +11,11 @@ describe("real Himalaya MIME attachments (offline)", function()
 		end
 		local mailbox = root .. "/mail"
 		assert(uv.fs_mkdir(mailbox, 448))
-		-- The pinned Himalaya enables m2dir, not the legacy maildir backend.
-		local config = write("himalaya.toml", '[accounts.test]\ndefault = true\nm2dir.root = '
-			.. require("cjson").encode(mailbox):gsub("\\/", "/") .. '\n')
+		-- Himalaya 3 removed m2dir; maildir is the supported local backend.
+		-- Compose needs a sender backend configured, but must not contact it.
+		local config = write("himalaya.toml", '[accounts.test]\ndefault = true\nmaildir.root = '
+			.. require("cjson").encode(mailbox):gsub("\\/", "/")
+			.. '\nsmtp.server = "smtp://127.0.0.1:1"\n')
 		local a = write("a b.md", "# Read me\n")
 		local bytes = {}; for n = 0, 255 do bytes[#bytes+1] = string.char(n) end
 		local binary = table.concat(bytes)
