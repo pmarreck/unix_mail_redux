@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1789752336,
-        "narHash": "sha256-b7krbXKYIlj0u/PEOF7/38a/vy7SAWI68WUS/15jTNI=",
+        "lastModified": 1795892707,
+        "narHash": "sha256-yosLLK2M2eharo/c2UqjdpgdObfjZTqpl8HiWahHaJE=",
         "owner": "pmarreck",
         "repo": "llmsend",
-        "rev": "0c2b371af8eac981d6e1e67de47d3744d25b824c",
+        "rev": "dea414a3b40ef081b4615695b866c75e85061b76",
         "type": "github"
       },
       "original": {
