@@ -27,6 +27,12 @@ function M.new(start)
 end
 
 function M.argv(config, task)
+	-- A herdr-core agent: the same llmsend helper, through its herdr-core backend
+	-- (`hc send --if idle`, one attempt per note and terminal).
+	if task.hc_terminal then
+		return {"timeout", "--kill-after=5s", "120s", "env", "LLMSEND_BACKEND=hc", "LLMSEND_HC=" .. config.hc,
+			config.wake_command, task.hc_terminal, "--wake", task.note, "--timeout", "20"}
+	end
 	return {"timeout", "--kill-after=5s", "120s", config.wake_command,
 		task.pane, "--wake", task.note, "--service-socket", config.socket,
 		"--expect-session", task.session, "--timeout", "20"}
@@ -41,7 +47,7 @@ function M.start(config, task, done)
 	local function finish()
 		if not exited or not eof then return end
 		local value = json.decode(table.concat(output))
-		local known = { ["activity-observed"]=true, deferred=true, unconfirmed=true,
+		local known = { ["activity-observed"]=true, submitted=true, deferred=true, unconfirmed=true,
 			["already-attempted"]=true, ["note-gone"]=true, error=true }
 		if type(value)~="table" or not known[value.status] then
 			value = {status="unconfirmed", reason="worker exited without a valid result; inspect attempt journal"}

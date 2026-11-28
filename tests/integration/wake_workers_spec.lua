@@ -16,6 +16,15 @@ describe("wake subprocess adapter", function()
 		assert.equal("fixture arguments verified", result.reason)
 		assert.is_false(uv.loop_alive())
 	end)
+	it("runs a herdr-core wake with its backend environment and accepts its submission", function()
+		local result
+		workers.start({wake_command=uv.cwd().."/tests/fixtures/fake-hc-wake", socket="/test space/herdr.sock", hc="/pinned/hc"},
+			{hc_terminal="t5", note="/test space/inbox/note.md"}, function(r) result=r end)
+		uv.run()
+		assert.equal("submitted", result.status)
+		assert.equal("fixture herdr-core arguments verified", result.reason)
+		assert.is_false(uv.loop_alive())
+	end)
 	it("treats abnormal or malformed child output as uncertain, never retryable", function()
 		local result
 		workers.start({wake_command="/nonexistent/helper", socket="/test.sock"},

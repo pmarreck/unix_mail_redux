@@ -17,6 +17,15 @@ run_suite() {
 }
 
 cd "$project_root" || exit 1
+# The flake's dev shell supplies the pinned tools and POST_LIBCRYPTO, as the package's
+# check does. Outside it, rerun inside it instead of testing against whatever the host has.
+if [ -z "${POST_LIBCRYPTO:-}" ] || ! command -v busted >/dev/null 2>&1; then
+	if [ -z "${UNIX_MAIL_REDUX_TEST_DEVSHELL:-}" ] && command -v nix >/dev/null 2>&1; then
+		exec env UNIX_MAIL_REDUX_TEST_DEVSHELL=1 nix develop "$project_root" --command "$project_root/test" "$@"
+	fi
+	printf 'test: POST_LIBCRYPTO or busted is missing; run it inside `nix develop`\n' >&2
+	exit 1
+fi
 export LUA_PATH="$project_root/src/?.lua;$project_root/src/?/init.lua;;"
 
 run_suite unit busted --output=utfTerminal tests/unit

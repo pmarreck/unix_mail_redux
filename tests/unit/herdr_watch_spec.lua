@@ -144,4 +144,68 @@ describe("Herdr mail watcher", function()
 		})
 		assert.equal(1, count)
 	end)
+	it("lists agents from both servers; a failing server drops only its own", function()
+		local calls, outputs = {}, {}
+		local function run(argv)
+			calls[#calls + 1] = table.concat(argv, " ")
+			return outputs[argv[1]] or { rc = 1, stdout = "" }
+		end
+		outputs.herdr = { rc = 0, stdout = '{"result":{"agents":[{"cwd":"/code/a","pane_id":"p1"}]}}' }
+		outputs.hc = { rc = 0, stdout = '{"terminals":[{"address":"t5","state":"live","agent":"codex","status":"idle","cwd":"/code/b","where":"b / AI"}]}' }
+		local both = runtime.list_agents({ herdr = "herdr", hc = "hc" }, run)
+		assert.same({ "herdr agent list", "hc ls --json" }, calls)
+		assert.same({ { cwd = "/code/a", pane_id = "p1" },
+			{ cwd = "/code/b", name = "b", agent_status = "idle", hc_terminal = "t5" } }, both)
+		outputs.herdr = { rc = 1, stdout = "" }
+		assert.same({ { cwd = "/code/b", name = "b", agent_status = "idle", hc_terminal = "t5" } },
+			runtime.list_agents({ herdr = "herdr", hc = "hc" }, run))
+		outputs.herdr = { rc = 0, stdout = '{"result":{"agents":[{"cwd":"/code/a"}]}}' }
+		outputs.hc = { rc = 0, stdout = "not json" }
+		assert.same({ { cwd = "/code/a" } }, runtime.list_agents({ herdr = "herdr", hc = "hc" }, run))
+		calls = {}
+		runtime.list_agents({ herdr = "herdr" }, run)
+		assert.same({ "herdr agent list" }, calls)
+	end)
+	it("finds herdr-core agents by space and folder, never shells or finished terminals", function()
+		local agents = runtime.hc_agents({ terminals = {
+			{ address = "t5", state = "live", agent = "codex", status = "idle", cwd = "/code/validate", where = "validate / AI" },
+			{ address = "t6", state = "live", agent = "bash", cwd = "/code/validate", where = "validate / CLI" },
+			{ address = "t7", state = "finished", agent = "claude-code", cwd = "/code/old", where = "old / AI" },
+			{ address = "t8", state = "live", agent = "claude-code", status = "working", cwd = "/code/x" },
+		} })
+		assert.same({
+			{ cwd = "/code/validate", name = "validate", agent_status = "idle", hc_terminal = "t5" },
+			{ cwd = "/code/x", agent_status = "working", hc_terminal = "t8" },
+		}, agents)
+		assert.same({}, runtime.hc_agents(nil))
+		assert.same({}, runtime.hc_agents({ terminals = "nope" }))
+	end)
+	it("wakes an idle herdr-core agent by terminal, once per note, never while it works", function()
+		local state, attempts, status = { messages = {} }, {}, "idle"
+		local deps = {
+			scan = function() return { { project = "validate", key = "one" } } end,
+			load = function() return state end, save = function(_, s) state = s end,
+			agents = function() return { { cwd = "/code/validate", name = "validate", agent_status = status, hc_terminal = "t5" } } end,
+			now = function() return 1000 end, datetime = function() return "2026-11-28T14:00:00-05:00" end,
+			write = function() return "/code/validate/inbox/note.md" end,
+			notify = function() return true end, report = function() end,
+			wakes = function(tasks)
+				local results = {}
+				for key, task in pairs(tasks) do
+					attempts[#attempts + 1] = task
+					results[key] = { status = "submitted" }
+				end
+				return results
+			end,
+		}
+		local config = { routes = {}, authorized = { ["*"] = true }, terminal_authorized = { ["*"] = true }, notice_retry = 300 }
+		status = "working"; runtime.run_once(config, deps)
+		assert.equal(0, #attempts)
+		status = "idle"; runtime.run_once(config, deps)
+		assert.equal(1, #attempts)
+		assert.same({ key = "/code/validate/inbox/note.md\0hc:t5", hc_terminal = "t5",
+			note = "/code/validate/inbox/note.md", project = "validate" }, attempts[1])
+		runtime.run_once(config, deps)
+		assert.equal(1, #attempts)
+	end)
 end)

@@ -22,4 +22,13 @@ describe("bounded wake workers", function()
 		assert.equal("error", pool:step({a={key="a"}}).a.status)
 		assert.same({}, pool:step({}))
 	end)
+	it("runs the llmsend helper through its herdr-core backend for a herdr-core agent", function()
+		local config = { wake_command = "/pkg/notify", socket = "/run/herdr.sock", hc = "/pkg/hc" }
+		assert.same({ "timeout", "--kill-after=5s", "120s", "env", "LLMSEND_BACKEND=hc", "LLMSEND_HC=/pkg/hc",
+			"/pkg/notify", "t5", "--wake", "/n.md", "--timeout", "20" },
+			workers.argv(config, { hc_terminal = "t5", note = "/n.md" }))
+		assert.same({ "timeout", "--kill-after=5s", "120s", "/pkg/notify", "p1", "--wake", "/n.md",
+			"--service-socket", "/run/herdr.sock", "--expect-session", "s1", "--timeout", "20" },
+			workers.argv(config, { pane = "p1", session = "s1", note = "/n.md" }))
+	end)
 end)

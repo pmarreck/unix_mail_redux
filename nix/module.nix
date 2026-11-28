@@ -154,6 +154,11 @@ in
 			default = [ ];
 			description = "Separate operator opt-in for guarded Herdr terminal wakes; * authorizes all bridged mailboxes. Draft inspection is advisory, not atomic.";
 		};
+		hcCommand = lib.mkOption {
+			type = lib.types.nullOr (lib.types.strMatching "/.*");
+			default = null;
+			description = "Absolute path to herdr-core's hc CLI. When set, the watcher also finds agents running under herdr-core and, with terminalWakeProjects, wakes them through herdrWakeCommand's herdr-core backend; never starts a server.";
+		};
 		herdrWakeCommand = lib.mkOption {
 			type = lib.types.nullOr lib.types.str;
 			default = null;
@@ -436,6 +441,7 @@ in
 				POST_HERDR = cfg.herdrCommand;
 				LLMSEND_HERDR = cfg.herdrCommand;
 				POST_HERDR_WAKE = if cfg.herdrWakeCommand == null then "" else cfg.herdrWakeCommand;
+				POST_HC = if cfg.hcCommand == null then "" else cfg.hcCommand;
 				POST_TERMINAL_WAKE_PROJECTS = lib.concatStringsSep "," cfg.terminalWakeProjects;
 				HERDR_SOCKET_PATH = cfg.herdrSocket;
 				POST_MAILBOX_ROUTES = builtins.toJSON cfg.mailboxRoutes;

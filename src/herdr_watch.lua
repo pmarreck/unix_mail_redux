@@ -41,6 +41,43 @@ function M.write_notice(cwd, project, text, datetime)
 	return destination
 end
 
+-- herdr-core (`hc ls --json`) lists every terminal. Its live agent terminals become
+-- watcher agents named by their space ("space / tab"); shells are not agents.
+local shells = { bash = true, zsh = true, sh = true, fish = true, dash = true, nu = true }
+function M.hc_agents(listing)
+	local agents = {}
+	if type(listing) ~= "table" or type(listing.terminals) ~= "table" then return agents end
+	for _, t in ipairs(listing.terminals) do
+		if type(t) == "table" and t.state == "live" and type(t.agent) == "string" and not shells[t.agent]
+			and type(t.cwd) == "string" and type(t.address) == "string" then
+			agents[#agents + 1] = { cwd = t.cwd, name = type(t.where) == "string" and t.where:match("^(.-) / ") or nil,
+				agent_status = t.status, hc_terminal = t.address }
+		end
+	end
+	return agents
+end
+
+-- Agents run under the Herdr TUI server, herdr-core (when configured), or both; a
+-- failing server drops only its own agents. `run` is process.run unless injected.
+function M.list_agents(config, run)
+	run = run or require("process").run
+	local agents = {}
+	local result = run({ config.herdr, "agent", "list" }, { capture = true })
+	if result.rc == 0 then
+		local ok, value = pcall(json.decode, result.stdout)
+		if ok and type(value) == "table" and type(value.result) == "table"
+			and type(value.result.agents) == "table" then
+			for _, agent in ipairs(value.result.agents) do agents[#agents + 1] = agent end
+		end
+	end
+	if config.hc then
+		local listed = run({ config.hc, "ls", "--json" }, { capture = true })
+		local ok, value = pcall(json.decode, listed.rc == 0 and listed.stdout or "")
+		for _, agent in ipairs(ok and M.hc_agents(value) or {}) do agents[#agents + 1] = agent end
+	end
+	return agents
+end
+
 local function defaults(config)
 	local process = require("process")
 	local state = require("watch_state")
@@ -53,14 +90,7 @@ local function defaults(config)
 		end,
 		write = M.write_notice,
 		wakes = function(tasks) return require("wake_workers").step(config, tasks) end,
-		agents = function()
-			local result = process.run({ config.herdr, "agent", "list" }, { capture = true })
-			if result.rc ~= 0 then return {} end
-			local ok, value = pcall(json.decode, result.stdout)
-			if not ok or type(value) ~= "table" or type(value.result) ~= "table"
-				or type(value.result.agents) ~= "table" then return {} end
-			return value.result.agents
-		end,
+		agents = function() return M.list_agents(config, process.run) end,
 		notify = function(project, count)
 			local result = process.run(bridge.notify_argv(config.herdr, project, count), { capture = true })
 			return result.rc == 0
@@ -115,19 +145,22 @@ function M.run_once(config, dependencies)
 		end
 		local wake_allowed = config.terminal_authorized or {}
 		local agent = target and target.agent
-		if allowed and (wake_allowed[project] or wake_allowed["*"]) and agent and agent.pane_id
-			and agent.agent_session and agent.agent_session.value then
+		-- A TUI agent is identified by its native session; a herdr-core agent by its terminal.
+		local wake_identity = agent and (agent.hc_terminal and "hc:" .. agent.hc_terminal
+			or agent.pane_id and agent.agent_session and agent.agent_session.value)
+		if allowed and (wake_allowed[project] or wake_allowed["*"]) and wake_identity then
 			for _, message_key in ipairs(groups[project]) do
 				local note = state.messages[message_key].note_path
 				if note then
-					local key = note .. "\0" .. agent.agent_session.value
+					local key = note .. "\0" .. wake_identity
 					local record = (old.wakes or {})[key] or {}
 					state.wakes[key] = record
 					local retryable = not record.status or record.status=="deferred" or record.status=="error"
 					local idle = agent.agent_status=="idle" or agent.agent_status=="done"
 					if record.status=="running" or retryable and idle and
 						(not record.checked_at or now-record.checked_at >= (config.cooldown or 60)) then
-						wake_tasks[key] = {key=key, pane=agent.pane_id, session=agent.agent_session.value, note=note, project=project}
+						wake_tasks[key] = agent.hc_terminal and {key=key, hc_terminal=agent.hc_terminal, note=note, project=project}
+							or {key=key, pane=agent.pane_id, session=agent.agent_session.value, note=note, project=project}
 					end
 				end
 			end

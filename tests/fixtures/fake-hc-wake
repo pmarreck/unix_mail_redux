@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -u
+# The herdr-core wake: llmsend's helper, selected by environment, with no TUI socket.
+if [ "${LLMSEND_BACKEND:-}" != hc ] || [ "${LLMSEND_HC:-}" != '/pinned/hc' ] ||
+   [ "$#" -ne 5 ] || [ "$1" != t5 ] || [ "$2" != --wake ] ||
+   [ "$3" != '/test space/inbox/note.md' ] || [ "$4" != --timeout ] || [ "$5" != 20 ]; then
+	printf '%s\n' '{"status":"error","reason":"herdr-core argument boundaries changed"}'
+	exit 2
+fi
+printf '%s\n' '{"status":"submitted","reason":"fixture herdr-core arguments verified"}'
