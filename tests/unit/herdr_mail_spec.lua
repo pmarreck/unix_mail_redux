@@ -17,10 +17,30 @@ describe("Herdr mail routing", function()
 		assert.equal("/offline", bridge.resolve({}, "offline", { offline = "/offline" }).cwd)
 	end)
 	it("does not map a duplicate explicit name to an arbitrary cwd", function()
-		assert.is_nil(bridge.resolve({
+		local target, reason = bridge.resolve({
 			{ name = "dup", cwd = "/a", pane_id = "p1" },
 			{ name = "dup", cwd = "/b", pane_id = "p2" },
-		}, "dup", {}))
+		}, "dup", {})
+		assert.is_nil(target)
+		assert.equal("ambiguous", reason)
+	end)
+	it("matches capitalized agent names case-insensitively and classifies no_route vs ambiguous", function()
+		local turing = { name = "Turing", cwd = "/home/operator/Code", hc_terminal = "t2p" }
+		local target, reason = bridge.resolve({ turing }, "turing", {})
+		assert.equal("/home/operator/Code", target and target.cwd)
+		assert.equal(turing, target and target.agent)
+		assert.is_nil(reason)
+
+		local missing, miss_reason = bridge.resolve({ turing }, "elm-compiler", {})
+		assert.is_nil(missing)
+		assert.equal("no_route", miss_reason)
+
+		local clash, clash_reason = bridge.resolve({
+			turing,
+			{ name = "turing", cwd = "/other/Code", hc_terminal = "t9z" },
+		}, "turing", {})
+		assert.is_nil(clash)
+		assert.equal("ambiguous", clash_reason)
 	end)
 	it("renders fixed metadata-only notices with an injected datetime", function()
 		local notice = bridge.render("validate", 2, "2026-09-10T16:00:00-04:00", {})

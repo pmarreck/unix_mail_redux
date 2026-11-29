@@ -208,4 +208,72 @@ describe("Herdr mail watcher", function()
 		runtime.run_once(config, deps)
 		assert.equal(1, #attempts)
 	end)
+	it("reports unrouted and ambiguous mailboxes with rate limiting, then clears on delivery", function()
+		local state = { version = 1, messages = {}, last_wake = {} }
+		local now, reports, writes = 1000, {}, 0
+		local deliveries = { { project = "elm-compiler", key = "one" } }
+		local current_agents = {}
+		local deps = {
+			scan = function() return deliveries end,
+			load = function() return state end,
+			save = function(_, s) state = s end,
+			agents = function() return current_agents end,
+			now = function() return now end,
+			datetime = function() return "2026-11-29T10:15:00-05:00" end,
+			write = function() writes = writes + 1; return "/code/elm-compiler/inbox/note.md" end,
+			notify = function() return true end,
+			report = function(msg) reports[#reports + 1] = msg end,
+		}
+		local config = { routes = {}, authorized = { ["*"] = true }, notice_retry = 300 }
+
+		-- First poll with no agent and no route logs deferral and records state.
+		runtime.run_once(config, deps)
+		assert.equal(1, #reports)
+		assert.matches("elm%-compiler", reports[1])
+		assert.matches("no Herdr agent or mailboxRoutes", reports[1])
+		assert.matches("1 unread", reports[1])
+		assert.equal(1000, state.messages["elm-compiler\0one"].unrouted_reported_at)
+		assert.equal("no_route", state.messages["elm-compiler\0one"].unrouted_reason)
+
+		-- Rate-limited until notice_retry elapses.
+		now = 1299; runtime.run_once(config, deps)
+		assert.equal(1, #reports)
+
+		-- Repeats once notice_retry elapses.
+		now = 1300; runtime.run_once(config, deps)
+		assert.equal(2, #reports)
+
+		-- Reason change to ambiguous reports immediately without waiting for notice_retry.
+		current_agents = {
+			{ cwd = "/a/elm-compiler", hc_terminal = "t1" },
+			{ cwd = "/b/elm-compiler", hc_terminal = "t2" },
+		}
+		now = 1310; runtime.run_once(config, deps)
+		assert.equal(3, #reports)
+		assert.matches("ambiguous", reports[3])
+		assert.equal("ambiguous", state.messages["elm-compiler\0one"].unrouted_reason)
+
+		-- A second unread message arriving while unrouted reports immediately with new count.
+		deliveries = {
+			{ project = "elm-compiler", key = "one" },
+			{ project = "elm-compiler", key = "two" },
+		}
+		now = 1320; runtime.run_once(config, deps)
+		assert.equal(4, #reports)
+		assert.matches("2 unread", reports[4])
+
+		-- Once an unambiguous agent appears, notice is delivered and unrouted fields clear.
+		current_agents = { { cwd = "/code/elm-compiler", name = "elm-compiler", hc_terminal = "t11" } }
+		now = 1330; runtime.run_once(config, deps)
+		assert.equal(1, writes)
+		assert.equal(1330, state.messages["elm-compiler\0one"].bridged_at)
+		assert.is_nil(state.messages["elm-compiler\0one"].unrouted_reported_at)
+		assert.is_nil(state.messages["elm-compiler\0one"].unrouted_reason)
+
+		-- If the agent later exits, already-bridged messages do not trigger unrouted logs.
+		local count_before_exit = #reports
+		current_agents = {}
+		now = 2000; runtime.run_once(config, deps)
+		assert.equal(count_before_exit, #reports)
+	end)
 end)

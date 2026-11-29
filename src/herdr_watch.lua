@@ -116,12 +116,16 @@ function M.run_once(config, dependencies)
 	local agents = #projects > 0 and deps.agents() or {}
 	local now = deps.now()
 	for _, project in ipairs(projects) do
-		local target = bridge.resolve(agents, project, config.routes or {})
-		local pending, notice_due = false, false
+		local target, resolve_reason = bridge.resolve(agents, project, config.routes or {})
+		local retry = config.notice_retry or 300
+		local pending, notice_due, unrouted_due = false, false, false
 		for _, key in ipairs(groups[project]) do
 			local record = state.messages[key]
 			pending = pending or not record.bridged_at or not record.note_path or target and record.bridge_cwd ~= target.cwd
-			notice_due = notice_due or not record.herdr_noticed_at or now - record.herdr_noticed_at >= config.notice_retry
+			notice_due = notice_due or not record.herdr_noticed_at or now - record.herdr_noticed_at >= retry
+			unrouted_due = unrouted_due or not record.unrouted_reported_at
+				or record.unrouted_reason ~= resolve_reason
+				or now - record.unrouted_reported_at >= retry
 		end
 		local allowed = config.authorized[project] or config.authorized["*"]
 		if target and pending and allowed then
@@ -133,9 +137,20 @@ function M.run_once(config, dependencies)
 					state.messages[key].bridged_at = now
 					state.messages[key].bridge_cwd = target.cwd
 					state.messages[key].note_path = path
+					state.messages[key].unrouted_reported_at = nil
+					state.messages[key].unrouted_reason = nil
 				end
 				deps.report("mail notice delivered for " .. project .. ": " .. path)
 			else deps.report("mail notice deferred for " .. project .. ": " .. tostring(path)) end
+		elseif not target and pending and allowed and unrouted_due then
+			local detail = resolve_reason == "ambiguous"
+				and "ambiguous Herdr route (configure mailboxRoutes)"
+				or "no Herdr agent or mailboxRoutes entry"
+			deps.report("mail notice deferred for " .. project .. ": " .. detail .. " (" .. #groups[project] .. " unread)")
+			for _, key in ipairs(groups[project]) do
+				state.messages[key].unrouted_reported_at = now
+				state.messages[key].unrouted_reason = resolve_reason
+			end
 		end
 		if target and target.agent and notice_due then
 			if deps.notify(project, #groups[project]) then

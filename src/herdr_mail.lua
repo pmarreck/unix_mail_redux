@@ -15,13 +15,13 @@ function M.resolve(agents, project, routes)
 	for _, agent in ipairs(agents) do
 		local cwd = agent.cwd
 		if type(cwd) == "string" and (explicit and cwd == explicit or not explicit and
-			(agent.name == project or (cwd:gsub("/+$", ""):match("([^/]+)$") or ""):lower() == project)) then
+			((type(agent.name) == "string" and agent.name:lower() == project) or (cwd:gsub("/+$", ""):match("([^/]+)$") or ""):lower() == project)) then
 			matches[#matches + 1] = agent
 		end
 	end
 	if explicit then return { cwd = explicit, agent = #matches == 1 and matches[1] or nil } end
 	if #matches == 1 then return { cwd = matches[1].cwd, agent = matches[1] } end
-	return nil
+	return nil, #matches > 1 and "ambiguous" or "no_route"
 end
 
 function M.render(project, count, datetime, policy)
