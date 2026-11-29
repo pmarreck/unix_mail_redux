@@ -176,6 +176,92 @@ assert "In-Reply-To: <integration-root@agents.home.arpa>" in reply_message
 assert "References: <integration-root@agents.home.arpa>" in reply_message
 assert "The threaded reply crossed the same account." in reply_message
 
+# Mixed-case and uppercase agent addresses must normalize to the same lowercase
+# Agents.<name> mailbox so post and the watcher see them without autocreating
+# case-split folders.
+mixed_case_send = (
+	"swaks --server 127.0.0.1:465 --tls-on-connect "
+	"--auth LOGIN --auth-user operator --auth-password "
+	"--from peter@agents.home.arpa "
+	"--to Turing@agents.home.arpa "
+	"--header 'Subject: Capitalized agent delivery' "
+	"--header 'Message-ID: <capitalized-turing@agents.home.arpa>' "
+	"--body 'first message to capitalized address'"
+)
+machine.succeed(mixed_case_send)
+upper_case_send = (
+	"swaks --server 127.0.0.1:465 --tls-on-connect "
+	"--auth LOGIN --auth-user operator --auth-password "
+	"--from peter@agents.home.arpa "
+	"--to TURING@AGENTS.HOME.ARPA "
+	"--header 'Subject: Uppercase agent delivery' "
+	"--header 'Message-ID: <uppercase-turing@agents.home.arpa>' "
+	"--body 'second message to uppercase address'"
+)
+machine.succeed(upper_case_send)
+
+turing_search_command = (
+	"curl --insecure --silent --show-error "
+	"--user operator:'" + password + "' "
+	"imaps://127.0.0.1:993/Agents.turing -X 'SEARCH ALL'"
+)
+machine.wait_until_succeeds(
+	turing_search_command + " | grep -qF 'SEARCH 1 2'",
+	timeout=timedelta(seconds=20),
+)
+agent_mailboxes = machine.succeed(
+	"curl --insecure --silent --show-error "
+	"--user operator:'" + password + "' "
+	"imaps://127.0.0.1:993/ -X 'LIST \"\" \"Agents.*\"'"
+)
+assert "Agents.turing" in agent_mailboxes
+assert "Agents.Turing" not in agent_mailboxes
+assert "Agents.TURING" not in agent_mailboxes
+
+subscribed_mailboxes = machine.succeed(
+	"curl --insecure --silent --show-error "
+	"--user operator:'" + password + "' "
+	"imaps://127.0.0.1:993/ -X 'LSUB \"\" \"Agents.*\"'"
+)
+assert "Agents.turing" in subscribed_mailboxes
+
+turing_list = machine.succeed("post list --as Turing --json")
+assert "Capitalized agent delivery" in turing_list
+assert "Uppercase agent delivery" in turing_list
+turing_read = machine.succeed("post read 1 --as Turing")
+assert "first message to capitalized address" in turing_read
+machine.succeed(
+	"post reply 1 --as Turing --yes "
+	"--body 'Reply from lowercase canonical mailbox.'"
+)
+
+# Capitalized human address still routes to INBOX, never Agents.peter.
+human_case_send = (
+	"swaks --server 127.0.0.1:465 --tls-on-connect "
+	"--auth LOGIN --auth-user operator --auth-password "
+	"--from turing@agents.home.arpa "
+	"--to Peter@agents.home.arpa "
+	"--header 'Subject: Capitalized human delivery' "
+	"--body 'human inbox check'"
+)
+machine.succeed(human_case_send)
+inbox_search = (
+	"curl --insecure --silent --show-error "
+	"--user operator:'" + password + "' "
+	"imaps://127.0.0.1:993/INBOX -X 'SEARCH SUBJECT \"Capitalized human delivery\"'"
+)
+machine.wait_until_succeeds(
+	inbox_search + " | grep -Eq 'SEARCH [0-9]+'",
+	timeout=timedelta(seconds=20),
+)
+agent_mailboxes_after_human = machine.succeed(
+	"curl --insecure --silent --show-error "
+	"--user operator:'" + password + "' "
+	"imaps://127.0.0.1:993/ -X 'LIST \"\" \"Agents.*\"'"
+)
+assert "Agents.peter" not in agent_mailboxes_after_human
+assert "Agents.Peter" not in agent_mailboxes_after_human
+
 relay = send.replace(
     "--to sctui_rust@agents.home.arpa",
     "--to outside@example.com --quit-after RCPT",

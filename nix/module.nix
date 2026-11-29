@@ -33,6 +33,21 @@ let
 		"/^postmaster@${lib.escapeRegex cfg.domain}$/ ${cfg.owner}"
 		"/^([a-z0-9][a-z0-9_-]{0,62})@${lib.escapeRegex cfg.domain}$/ ${cfg.owner}+Agents.$1"
 	] + "\n";
+	agentLowercaseSieve = pkgs.writeText "unix-mail-redux-agent-lowercase.sieve" ''
+		require ["fileinto", "envelope", "subaddress", "variables", "mailbox"];
+
+		# Postfix regexp virtual aliases match case-insensitively and preserve the
+		# sender's capitalization in +Agents.$1, while Dovecot's
+		# lmtp_save_to_detail_mailbox is case-sensitive. Normalize every Agents.*
+		# subaddress to lowercase so Turing@ and turing@ land in Agents.turing.
+		if envelope :detail :matches "to" "Agents.*" {
+			set :lower "agent" "''${1}";
+			if not string :is "''${agent}" "" {
+				fileinto :create "Agents.''${agent}";
+				stop;
+			}
+		}
+	'';
 in
 {
 	options.services.unix-mail-redux = {
@@ -214,7 +229,10 @@ in
 		];
 
 		environment.etc."unix-mail-redux/himalaya.toml".source = himalayaConfig;
-		environment.systemPackages = [ cfg.package ];
+		environment.systemPackages = [
+			cfg.package
+			config.services.dovecot2.package.passthru.dovecot_pigeonhole
+		];
 
 		networking.firewall.interfaces.${cfg.tailscaleInterface}.allowedTCPPorts = [
 			# Plain IMAP is a compatibility fallback inside Tailscale's encrypted
@@ -287,6 +305,14 @@ in
 				"namespace inbox" = {
 					inbox = true;
 					separator = ".";
+				};
+				"protocol lmtp" = {
+					mail_plugins.sieve = true;
+				};
+				"sieve_script agent_lowercase" = {
+					type = "before";
+					driver = "file";
+					path = agentLowercaseSieve;
 				};
 				ssl = "yes";
 				ssl_server_cert_file = tlsCertificateFile;

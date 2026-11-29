@@ -54,6 +54,11 @@ assert cfg.services.dovecot2.settings.lmtp_save_to_detail_mailbox;
 assert cfg.services.dovecot2.settings.recipient_delimiter == "+";
 assert cfg.services.dovecot2.settings."namespace inbox".inbox;
 assert cfg.services.dovecot2.settings."namespace inbox".separator == ".";
+assert builtins.any (pkg: pkg.pname or null == "dovecot-pigeonhole") cfg.environment.systemPackages;
+assert cfg.services.dovecot2.settings."protocol lmtp".mail_plugins.sieve;
+assert cfg.services.dovecot2.settings."sieve_script agent_lowercase".type == "before";
+assert cfg.services.dovecot2.settings."sieve_script agent_lowercase".driver == "file";
+assert cfg.services.dovecot2.settings.sieve_script_bin_path != null;
 assert cfg.networking.firewall.interfaces.tailscale0.allowedTCPPorts == [ 143 465 993 ];
 assert cfg.systemd.services ? unix-mail-redux-credentials;
 assert cfg.systemd.services ? unix-mail-redux-tls;
@@ -80,5 +85,7 @@ assert cfg.systemd.timers ? unix-mail-redux-tls;
 assert lib.hasInfix "peter@agents\\.home\\.arpa" cfg.services.postfix.virtual;
 assert lib.hasInfix "Agents.$1" cfg.services.postfix.virtual;
 pkgs.runCommand "unix-mail-redux-module-eval" { } ''
+	${pkgs.gnugrep}/bin/grep -Fq 'set :lower "agent" "''${1}";' ${cfg.services.dovecot2.settings."sieve_script agent_lowercase".path}
+	${pkgs.gnugrep}/bin/grep -Fq 'fileinto :create "Agents.''${agent}";' ${cfg.services.dovecot2.settings."sieve_script agent_lowercase".path}
 	touch "$out"
 ''
