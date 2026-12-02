@@ -4,6 +4,7 @@ Open work is ordered below; completed work is archived in [docs/PLAN_LOG.md](doc
 
 ## Current CLI correctness
 
+- [ ] Make `post list --as PROJECT` create and subscribe a never-delivered project mailbox, then retry without hiding unrelated IMAP failures; confirm Hulk can inspect its empty mailbox (risk: concurrent creators must remain harmless and machine output clean).
 - [x] Diagnose iOS Mail.app image-attachment retrieval through the packaged SMTP/LMTP/Maildir/IMAP path; all ten live PNGs and MIME metadata were valid, and the live retry passed after reconnecting the phone's private network; retain exact image MIME/byte coverage (risk: generic binary fixtures can pass while `image/*` metadata remains unusable). (done 2026-10-25 17:02 EDT; commit 387c83f)
 - [x] Reproduce and repair silent missing-Himalaya/spawn failures, preserve truthful nonzero delivery status, name the executable/configuration on stderr, qualify minimal-PATH packaging, and run the complete isolated suite (risk: reply preparation can duplicate a raw spawn error). (done 2026-10-24 10:10 EDT; commit 7924f55)
 - [ ] Reproduce and repair `--body -`/`@stdin` ownership semantics, including empty/read failures, attachment conflicts, MIME body integrity, and explicit help (risk: body and attachment must never both consume stdin).

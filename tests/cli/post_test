@@ -137,6 +137,50 @@ expect "JSON project inbox" 0 "$expected_list_args" "" \
 	env POST_HIMALAYA="$project_root/tests/fixtures/fake_himalaya" \
 	"$project_root/bin/post" --json --as validate
 
+missing_mailbox_state="$smime_sandbox/missing-mailbox.state"
+missing_mailbox_calls="$smime_sandbox/missing-mailbox.calls"
+expect "create and subscribe a never-delivered project mailbox before listing it" 0 '{"envelopes":[]}' "" \
+	env POST_HIMALAYA="$project_root/tests/fixtures/fake_himalaya" \
+	POST_TEST_MISSING_MAILBOX_STATE="$missing_mailbox_state" \
+	POST_TEST_HIMALAYA_CALLS="$missing_mailbox_calls" \
+	"$project_root/bin/post" --json --as hulk list
+expected_missing_mailbox_calls=$'--config\n/etc/unix-mail-redux/himalaya.toml\n--account\nunix_mail_redux\n--json\nenvelope\nlist\n--mailbox\nAgents.hulk\n--CALL--\n--config\n/etc/unix-mail-redux/himalaya.toml\n--account\nunix_mail_redux\nimap\ncreate\nAgents.hulk\n--CALL--\n--config\n/etc/unix-mail-redux/himalaya.toml\n--account\nunix_mail_redux\nimap\nsubscribe\nAgents.hulk\n--CALL--\n--config\n/etc/unix-mail-redux/himalaya.toml\n--account\nunix_mail_redux\n--json\nenvelope\nlist\n--mailbox\nAgents.hulk\n--CALL--'
+if [[ $(< "$missing_mailbox_calls") != "$expected_missing_mailbox_calls" ]]; then
+	printf 'FAIL never-delivered mailbox recovery used the wrong IMAP sequence\n' >&2
+	failures=$((failures + 1))
+fi
+
+racing_mailbox_state="$smime_sandbox/racing-mailbox.state"
+racing_mailbox_calls="$smime_sandbox/racing-mailbox.calls"
+expect "retry when another client creates the mailbox concurrently" 0 '{"envelopes":[]}' "" \
+	env POST_HIMALAYA="$project_root/tests/fixtures/fake_himalaya" \
+	POST_TEST_MISSING_MAILBOX_STATE="$racing_mailbox_state" \
+	POST_TEST_HIMALAYA_CALLS="$racing_mailbox_calls" POST_TEST_CREATE_RACE=true \
+	"$project_root/bin/post" --json --as hulk list
+
+subscribe_failure_state="$smime_sandbox/subscribe-failure.state"
+subscribe_failure_calls="$smime_sandbox/subscribe-failure.calls"
+expect "report a mailbox subscription failure" 1 "" "IMAP subscription denied" \
+	env POST_HIMALAYA="$project_root/tests/fixtures/fake_himalaya" \
+	POST_TEST_MISSING_MAILBOX_STATE="$subscribe_failure_state" \
+	POST_TEST_HIMALAYA_CALLS="$subscribe_failure_calls" \
+	POST_TEST_SUBSCRIBE_ERROR="IMAP subscription denied" \
+	"$project_root/bin/post" --json --as hulk list
+
+unrelated_mailbox_state="$smime_sandbox/unrelated-mailbox.state"
+unrelated_mailbox_calls="$smime_sandbox/unrelated-mailbox.calls"
+expect "do not hide unrelated mailbox failures" 1 "" "IMAP authentication failed" \
+	env POST_HIMALAYA="$project_root/tests/fixtures/fake_himalaya" \
+	POST_TEST_MISSING_MAILBOX_STATE="$unrelated_mailbox_state" \
+	POST_TEST_HIMALAYA_CALLS="$unrelated_mailbox_calls" \
+	POST_TEST_MAILBOX_ERROR="IMAP authentication failed" \
+	"$project_root/bin/post" --json --as hulk list
+if [[ $(< "$unrelated_mailbox_calls") != *$'envelope\nlist\n--mailbox\nAgents.hulk\n--CALL--' ]] \
+	|| [[ $(< "$unrelated_mailbox_calls") == *$'imap\ncreate'* ]]; then
+	printf 'FAIL unrelated mailbox failure triggered creation\n' >&2
+	failures=$((failures + 1))
+fi
+
 expected_read_args=$'--config\n/etc/unix-mail-redux/himalaya.toml\n--account\nunix_mail_redux\nmessage\nread\n42\n--mailbox\nAgents.validate\n--config\n/etc/unix-mail-redux/himalaya.toml\n--account\nunix_mail_redux\nflag\nadd\n--flag\nseen\n42\n--mailbox\nAgents.validate'
 expect "reading marks the message Seen" 0 "$expected_read_args" "" \
 	env POST_HIMALAYA="$project_root/tests/fixtures/fake_himalaya" \

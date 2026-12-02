@@ -8,6 +8,7 @@ local args = require("args")
 local app = require("app")
 local process = require("process")
 local review = require("review")
+local transport = require("transport")
 local watch_runtime = require("herdr_watch")
 
 local argv = {}
@@ -259,6 +260,27 @@ if parsed.verb == "to" and parsed.confirm ~= false then
 		io.stderr:write("Not sent.\n")
 		finish(0)
 	end
+end
+
+if parsed.verb == "list" then
+	local listed = run_transport(plan.argv, { capture = true })
+	if listed.rc ~= 0 and plan.create_mailbox_argv and transport.mailbox_missing(listed) then
+		-- CREATE can lose a harmless race to another client. In either case,
+		-- SUBSCRIBE and the retried LIST establish the observable result.
+		run_transport(plan.create_mailbox_argv, { capture = true })
+		local subscribed = run_transport(plan.subscribe_mailbox_argv, { capture = true })
+		if subscribed.rc ~= 0 then
+			if subscribed.stdout ~= "" then io.write(subscribed.stdout) end
+			if subscribed.stderr ~= "" and not subscribed.spawn_error then
+				io.stderr:write(subscribed.stderr)
+			end
+			finish(subscribed.rc)
+		end
+		listed = run_transport(plan.argv, { capture = true })
+	end
+	if listed.stdout ~= "" then io.write(listed.stdout) end
+	if listed.stderr ~= "" and not listed.spawn_error then io.stderr:write(listed.stderr) end
+	finish(listed.rc)
 end
 
 local result = run_transport(plan.argv, { stdin = plan.stdin })

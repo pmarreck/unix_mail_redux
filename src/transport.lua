@@ -29,6 +29,19 @@ function M.list(config, mailbox, format)
 	})
 end
 
+function M.create_mailbox(config, mailbox)
+	return append(base(config), { "imap", "create", mailbox })
+end
+
+function M.subscribe_mailbox(config, mailbox)
+	return append(base(config), { "imap", "subscribe", mailbox })
+end
+
+function M.mailbox_missing(result)
+	local diagnostic = (result.stderr or "") .. (result.stdout or "")
+	return diagnostic:find("Mailbox doesn't exist:", 1, true) ~= nil
+end
+
 function M.read(config, mailbox, id, format)
 	return append(base(config, format), {
 		"message", "read", id, "--mailbox", mailbox,

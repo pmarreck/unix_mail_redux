@@ -42,8 +42,14 @@ function M.plan(parsed, context)
 	local human = identity.normalize(context.human_local_part or "peter")
 	local mailbox = resolved == human and "INBOX" or identity.mailbox(resolved)
 	local argv
+	local create_mailbox_argv
+	local subscribe_mailbox_argv
 	if parsed.verb == "list" then
 		argv = transport.list(context.config, mailbox, parsed.format)
+		if mailbox ~= "INBOX" then
+			create_mailbox_argv = transport.create_mailbox(context.config, mailbox)
+			subscribe_mailbox_argv = transport.subscribe_mailbox(context.config, mailbox)
+		end
 	elseif parsed.verb == "read" then
 		argv = transport.read(context.config, mailbox, parsed.id, parsed.format)
 	elseif parsed.verb == "reply" then
@@ -99,6 +105,8 @@ function M.plan(parsed, context)
 		identity = resolved,
 		mailbox = mailbox,
 		argv = argv,
+		create_mailbox_argv = create_mailbox_argv,
+		subscribe_mailbox_argv = subscribe_mailbox_argv,
 		after_argv = parsed.verb == "read"
 			and transport.mark_seen(context.config, mailbox, parsed.id)
 			or nil,

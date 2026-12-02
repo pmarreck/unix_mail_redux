@@ -38,6 +38,29 @@ describe("Himalaya command construction", function()
 		}, transport.read(config, "Agents.validate", "42", "human"))
 	end)
 
+	it("builds mailbox creation and subscription argv and classifies only missing mailboxes", function()
+		assert.same({
+			"/run/current-system/sw/bin/himalaya",
+			"--config", "/home/test/.config/post/himalaya.toml",
+			"--account", "unix_mail_redux",
+			"imap", "create", "Agents.hulk",
+		}, transport.create_mailbox(config, "Agents.hulk"))
+		assert.same({
+			"/run/current-system/sw/bin/himalaya",
+			"--config", "/home/test/.config/post/himalaya.toml",
+			"--account", "unix_mail_redux",
+			"imap", "subscribe", "Agents.hulk",
+		}, transport.subscribe_mailbox(config, "Agents.hulk"))
+		assert.is_true(transport.mailbox_missing({
+			rc = 1,
+			stderr = "IMAP SELECT failed: NO Mailbox doesn't exist: Agents.hulk\n",
+		}))
+		assert.is_false(transport.mailbox_missing({
+			rc = 1,
+			stderr = "IMAP authentication failed\n",
+		}))
+	end)
+
 	it("builds an explicit Seen flag update", function()
 		assert.same({
 			"/run/current-system/sw/bin/himalaya",

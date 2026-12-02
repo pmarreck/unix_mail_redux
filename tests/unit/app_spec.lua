@@ -29,6 +29,16 @@ describe("post application planning", function()
 			"--account", "unix_mail_redux", "--json",
 			"envelope", "list", "--mailbox", "Agents.validate_gui",
 		}, plan.argv)
+		assert.same({
+			"himalaya", "--config", "/etc/unix-mail-redux/himalaya.toml",
+			"--account", "unix_mail_redux",
+			"imap", "create", "Agents.validate_gui",
+		}, plan.create_mailbox_argv)
+		assert.same({
+			"himalaya", "--config", "/etc/unix-mail-redux/himalaya.toml",
+			"--account", "unix_mail_redux",
+			"imap", "subscribe", "Agents.validate_gui",
+		}, plan.subscribe_mailbox_argv)
 	end)
 
 	it("infers identity from a Git root", function()

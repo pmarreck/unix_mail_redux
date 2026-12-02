@@ -90,6 +90,7 @@ pkgs.testers.runNixOSTest {
 
 	testScript = ''
 from datetime import timedelta
+import json
 
 start_all()
 machine.wait_for_unit("postfix.service")
@@ -129,6 +130,24 @@ plain_imap = machine.succeed(
     "imap://127.0.0.1:143/ -X 'LIST \"\" \"*\"'"
 )
 assert "INBOX" in plain_imap
+
+# A project with no prior delivery still has a usable empty inbox. post creates
+# and subscribes the canonical mailbox through IMAP, then retries the list.
+empty_hulk = machine.succeed("post list --as hulk --json")
+assert json.loads(empty_hulk) == {"envelopes": []}
+empty_mailboxes = machine.succeed(
+	"curl --insecure --silent --show-error "
+	"--user operator:'" + password + "' "
+	"imaps://127.0.0.1:993/ -X 'LIST \"\" \"Agents.hulk\"'"
+)
+assert "Agents.hulk" in empty_mailboxes
+empty_subscriptions = machine.succeed(
+	"curl --insecure --silent --show-error "
+	"--user operator:'" + password + "' "
+	"imaps://127.0.0.1:993/ -X 'LSUB \"\" \"Agents.hulk\"'"
+)
+assert "Agents.hulk" in empty_subscriptions
+
 send = (
     "swaks --server 127.0.0.1:465 --tls-on-connect "
     "--auth LOGIN --auth-user operator --auth-password "
