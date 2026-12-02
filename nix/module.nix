@@ -433,7 +433,9 @@ in
 				fi
 
 				if [ "$changed" -eq 1 ]; then
-					${pkgs.systemd}/bin/systemctl try-reload-or-restart dovecot.service postfix.service || true
+					# Mail units are ordered after this service. Waiting for their jobs
+					# here would prevent this service from finishing and deadlock them.
+					${pkgs.systemd}/bin/systemctl --no-block try-reload-or-restart dovecot.service postfix.service || true
 				fi
 			'';
 		};

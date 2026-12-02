@@ -62,6 +62,10 @@ assert cfg.services.dovecot2.settings.sieve_script_bin_path != null;
 assert cfg.networking.firewall.interfaces.tailscale0.allowedTCPPorts == [ 143 465 993 ];
 assert cfg.systemd.services ? unix-mail-redux-credentials;
 assert cfg.systemd.services ? unix-mail-redux-tls;
+# The provisioner is ordered before the mail services, so waiting for their
+# reload jobs here deadlocks systemd. Queue them without waiting instead.
+assert lib.hasInfix "--no-block try-reload-or-restart dovecot.service postfix.service"
+	cfg.systemd.services.unix-mail-redux-tls.script;
 assert cfg.systemd.services ? unix-mail-redux-watch;
 assert cfg.systemd.services.unix-mail-redux-watch.serviceConfig.User == "operator";
 assert cfg.systemd.services.unix-mail-redux-watch.environment.POST_HERDR == "/home/operator/.nix-profile/bin/herdr";

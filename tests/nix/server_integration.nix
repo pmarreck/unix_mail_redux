@@ -25,7 +25,25 @@ in
 pkgs.testers.runNixOSTest {
 	name = "unix-mail-redux-server";
 
-	nodes.machine = { lib, pkgs, ... }: {
+	nodes.machine = { config, lib, pkgs, ... }:
+	let
+		fakeTailscale = pkgs.writeShellScriptBin "tailscale" ''
+			cert_file=
+			key_file=
+			while [ "$#" -gt 0 ]; do
+				case "$1" in
+					--cert-file) cert_file="$2"; shift 2 ;;
+					--key-file) key_file="$2"; shift 2 ;;
+					*) shift ;;
+				esac
+			done
+			test -n "$cert_file" && test -n "$key_file" || exit 1
+			${pkgs.coreutils}/bin/cp ${testTls}/server.crt "$cert_file"
+			${pkgs.coreutils}/bin/cp ${testTls}/server.key "$key_file"
+		'';
+		actualModule = import ../../nix/module.nix { inherit config lib pkgs; };
+		actualTlsScript = actualModule.config.content.systemd.services.unix-mail-redux-tls.script;
+	in {
 		imports = [ module ];
 		system.stateVersion = "26.05";
 
@@ -57,19 +75,16 @@ pkgs.testers.runNixOSTest {
 			tailscaleInterface = "lo";
 		};
 
-		# The VM proves the mail stack, not Tailscale's certificate service. Keep
-		# the same out-of-store certificate paths while replacing only their
-		# provisioner with a test CA and leaf certificate trusted by the VM.
+		# The certificate provider is fake, but keep the actual provisioner and
+		# its ordering against the real mail services. No host services are used.
 		systemd.services.unix-mail-redux-tls = {
 			requires = lib.mkForce [ ];
 			after = lib.mkForce [ ];
 			wants = lib.mkForce [ ];
-			script = lib.mkForce ''
-				${pkgs.coreutils}/bin/install -d -m 0750 -o root -g unix-mail-redux-tls /var/lib/unix-mail-redux/tls
-				${pkgs.coreutils}/bin/install -m 0644 ${testTls}/server.crt /var/lib/unix-mail-redux/tls/mail.example.ts.net.crt
-				${pkgs.coreutils}/bin/install -m 0640 ${testTls}/server.key /var/lib/unix-mail-redux/tls/mail.example.ts.net.key
-				${pkgs.coreutils}/bin/chown root:unix-mail-redux-tls /var/lib/unix-mail-redux/tls/mail.example.ts.net.key
-			'';
+			script = assert lib.hasInfix (builtins.unsafeDiscardStringContext "${pkgs.tailscale}/bin/tailscale") actualTlsScript;
+				lib.mkForce (lib.replaceStrings
+				[ "${pkgs.tailscale}/bin/tailscale" ]
+				[ "${fakeTailscale}/bin/tailscale" ] actualTlsScript);
 		};
 	};
 
@@ -82,6 +97,18 @@ machine.wait_for_unit("dovecot.service")
 machine.wait_for_open_port(143)
 machine.wait_for_open_port(465)
 machine.wait_for_open_port(993)
+# Force an actual certificate change while both mail daemons are running. The
+# old synchronous reload blocks forever because the reload jobs are ordered
+# after this still-active provisioner; this bounded call must complete.
+machine.succeed("printf stale > /var/lib/unix-mail-redux/tls/mail.example.ts.net.crt")
+machine.succeed("timeout 30 systemctl start unix-mail-redux-tls.service")
+machine.wait_until_succeeds(
+	'test -z "$(systemctl show -p Job --value dovecot.service)" '
+	'&& test -z "$(systemctl show -p Job --value postfix.service)"',
+	timeout=timedelta(seconds=60),
+)
+machine.wait_until_succeeds("systemctl is-active --quiet dovecot.service && systemctl is-active --quiet postfix.service")
+machine.succeed("cmp ${testTls}/server.crt /var/lib/unix-mail-redux/tls/mail.example.ts.net.crt")
 # Cached Nix derivations must not become invalid merely because the binary
 # cache retained this test fixture. Preserve at least 50 years of headroom.
 machine.succeed(

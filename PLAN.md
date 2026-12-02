@@ -16,6 +16,7 @@ Open work is ordered below; completed work is archived in [docs/PLAN_LOG.md](doc
 
 ## Deployment and live gates
 
+- [ ] Deploy the TLS renewal deadlock fix; nonblocking dispatch passed the real-unit VM regression and isolated full suite, host candidate build queued (risk: enqueue success does not prove later reload success).
 - [ ] Carry both repaired package pins into the next authorized NixOS activation, then retire the scoped runtime drop-in described in [docs/HERDR_MAIL.md](docs/HERDR_MAIL.md) (risk: do not fold this into an unrelated activation).
 - [ ] Verify a fresh email wakes the idle Einstein agent after the observing turn ends (risk: a working-session dry run is not idle end-to-end evidence).
 - [ ] Complete the live Apple Mail S/MIME import/signing gate in [docs/SMIME.md](docs/SMIME.md) before activating signed-mail authority, and evaluate Sigil only as a custody boundary (risk: any unattended readable signing key defeats the authority claim).
